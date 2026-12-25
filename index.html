@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BillEcho — Claim Integrity Verifier (Web Crypto)</title>
+<style>
+  :root {
+    --navy: #0B2545;
+    --navy-deep: #071931;
+    --cyan: #5CE1E6;
+    --cyan-soft: #9CF0F8;
+    --cyan-tint: #EBF9FC;
+    --ink: #0F1E36;
+    --muted: #4C5D73;
+    --border: #C9D8E8;
+    --surface: #FFFFFF;
+    --bg: #F4F7FB;
+    --danger-bg: #2E0D16;
+    --danger-fg: #FF9EB1;
+    --danger-cell: #FFE4E9;
+    --ok-bg: #0B2545;
+    --ok-fg: #5CE1E6;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 24px 16px 48px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    line-height: 1.45;
+  }
+
+  .shell {
+    max-width: 980px;
+    margin: 0 auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(11, 37, 69, 0.08);
+    padding: 26px 28px 28px;
+  }
+
+  /* Header matching V8 Slide 7 screenshots */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .brand-line {
+    font-size: 18px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .brand-line strong {
+    color: var(--navy);
+    font-weight: 800;
+  }
+  .brand-line .sep {
+    color: #8CA0B8;
+    margin: 0 8px;
+    font-weight: 400;
+  }
+  .badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--navy);
+    background: var(--cyan-tint);
+    border: 1px solid #B5E8F2;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #0BA5EC;
+  }
+
+  /* 4-dropdown control bar matching Slide 7 */
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .ctrl-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ctrl-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  select {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid #B8C8DA;
+    border-radius: 5px;
+    background: #FFFFFF;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  select:focus {
+    outline: 2px solid var(--cyan);
+    border-color: var(--navy);
+  }
+  select:disabled {
+    background: #F1F5F9;
+    color: #7D8FA4;
+    cursor: not-allowed;
+  }
+
+  /* Line selector pills in One-line proof mode */
+  .line-picker {
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .line-picker.visible { display: flex; }
+  .line-pill {
+    border: 1px solid var(--border);
+    background: #F8FBFE;
+    color: var(--navy);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .line-pill:hover { background: var(--cyan-tint); border-color: #78D5E8; }
+  .line-pill.active {
+    background: var(--navy);
+    color: var(--cyan);
+    border-color: var(--navy);
+  }
+
+  /* Status banner matching Slide 7 navy/cyan strip */
+  .status-banner {
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    padding: 13px 18px;
+    border-radius: 5px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin-bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .status-banner.error {
+    background: var(--danger-bg);
+    color: var(--danger-fg);
+  }
+  .status-banner .bsep {
+    opacity: 0.65;
+    margin: 0 8px;
+    font-weight: 400;
+  }
+  .status-timing {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.9;
+  }
+
+  /* Data table matching Slide 7 exact visual hierarchy */
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    margin-bottom: 16px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  thead th {
+    background: var(--navy);
+    color: #FFFFFF;
+    font-weight: 600;
+    text-align: center;
+    padding: 11px 12px;
+    border-right: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  thead th:last-child { border-right: none; }
+  tbody td {
+    padding: 11px 12px;
+    text-align: center;
+    border-top: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    background: #FFFFFF;
+  }
+  tbody td:last-child { border-right: none; }
+  tbody tr.total-row td {
+    font-weight: 700;
+    background: #F8FBFD;
+  }
+  td.cell-review {
+    background: var(--cyan-soft);
+    color: var(--navy-deep);
+    font-weight: 700;
+  }
+  td.cell-stop {
+    background: var(--danger-cell);
+    color: #7A1026;
+    font-weight: 700;
+  }
+  td.mono {
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+
+  /* Footer notes and actions */
+  .meta-note {
+    font-size: 14px;
+    color: var(--ink);
+    margin: 6px 0;
+  }
+  .meta-note strong { color: var(--navy); }
+  .meta-note.subtle {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .root-line {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--navy);
+    word-break: break-all;
+    margin: 6px 0;
+  }
+
+  .btn-export {
+    display: block;
+    width: 100%;
+    margin-top: 14px;
+    padding: 11px 16px;
+    font-family: var(--sans);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--navy);
+    background: #F7FAFC;
+    border: 1px solid #9EB6CE;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn-export:hover {
+    background: var(--cyan-tint);
+    border-color: var(--navy);
+  }
+
+  /* Secondary Tools Strip (Audit, Proof Import, 33 Live Checks) */
+  .tools-bar {
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px dashed var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tool-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .btn-sec {
+    padding: 8px 13px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--navy);
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .btn-sec:hover { background: var(--cyan-tint); border-color: #7ACCE0; }
+  .btn-sec.primary {
+    background: var(--navy);
+    color: var(--cyan);
+    border-color: var(--navy);
+  }
+  .btn-sec.primary:hover { background: #13355F; }
+
+  .drawer {
+    display: none;
+    margin-top: 14px;
+    padding: 16px;
+    background: #F8FBFE;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .drawer.open { display: block; }
+  .drawer h3 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    color: var(--navy);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .code-box {
+    background: #091B33;
+    color: #DDF7FC;
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 12px;
+    border-radius: 5px;
+    overflow-x: auto;
+    max-height: 290px;
+    white-space: pre;
+    margin: 8px 0 0;
+  }
+
+  .check-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--navy);
+  }
+  .check-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 6px;
+    max-height: 310px;
+    overflow-y: auto;
+  }
+  .chk-item {
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: #FFFFFF;
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+  }
+  .chk-pass { color: #0B7A4B; font-weight: 800; }
+  .chk-fail { color: #B42318; font-weight: 800; }
+
+  .import-zone {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .import-result {
+    font-size: 13px;
+    padding: 10px 12px;
+    border-radius: 5px;
+    margin-top: 8px;
+    display: none;
+  }
+  .import-result.ok {
+    display: block;
+    background: #E7F8F0;
+    border: 1px solid #9CE0BE;
+    color: #085A36;
+  }
+  .import-result.err {
+    display: block;
+    background: #FFE8ED;
+    border: 1px solid #F7A8B8;
+    color: #7A1026;
+  }
+
+  .disclosure {
+    margin-top: 18px;
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  @media (max-width: 720px) {
+    .shell { padding: 18px 14px 20px; }
+    .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    table { font-size: 13.5px; }
+    thead th, tbody td { padding: 9px 7px; }
+    .status-banner { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+
+<main class="shell">
+  <header class="topbar">
+    <div class="brand-line">
+      <strong>BillEcho</strong><span class="sep">/</span>042<span class="sep">/</span>Fictional claims desk
+    </div>
+    <span class="badge-pill"><span class="dot"></span>Local Web Crypto (ECDSA P-256 + SHA-256) · Offline</span>
+  </header>
+
+  <section class="controls" aria-label="Verification controls">
+    <div class="ctrl-group">
+      <label class="ctrl-label" for="sel-scenario">Scenario</label>
+      <select id="sel-scenario"></select>
+    </div>
+    <div class="ctrl-group">
+      <label class="ctrl-label" for="sel-mode">Verification mode</label>
+      <select id="sel-mode">
+        <option value="full">Full comparison</option>
+        <option value="proof">One-line proof</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label class="ctrl-label" for="sel-version">Bill version</label>
+      <select id="sel-version">
+        <option value="1">Version 1</option>
+        <option value="2">Version 2</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label class="ctrl-label" for="sel-variant">Proof state</label>
+      <select id="sel-variant">
+        <option value="original">Original</option>
+        <option value="tamper_rate">Tampered amount</option>
+        <option value="tamper_salt">Tampered salt</option>
+        <option value="tamper_sibling">Tampered sibling hash</option>
+        <option value="tamper_index">Wrong leaf index</option>
+        <option value="tamper_sig">Tampered signature</option>
+        <option value="untrusted_key">Untrusted signer key</option>
+      </select>
+    </div>
+  </section>
+
+  <div id="line-picker" class="line-picker" aria-label="Select line to prove">
+    <span>Disclosed line:</span>
+    <div id="line-pills" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+  </div>
+
+  <div id="status-banner" class="status-banner" role="status">
+    <span id="status-text">Initializing Web Crypto verifier...</span>
+    <span id="status-timing" class="status-timing"></span>
+  </div>
+
+  <div class="table-wrap">
+    <table id="result-table">
+      <thead id="result-thead"></thead>
+      <tbody id="result-tbody"></tbody>
+    </table>
+  </div>
+
+  <div id="footer-notes"></div>
+
+  <button id="btn-export" class="btn-export" style="display:none;" type="button">
+    Export this proof only
+  </button>
+
+  <section class="tools-bar" aria-label="Verification utilities">
+    <div class="tool-buttons">
+      <button id="btn-run-33" class="btn-sec primary" type="button">Run 33 Web Crypto Checks</button>
+      <button id="btn-toggle-import" class="btn-sec" type="button">Verify Exported Proof JSON</button>
+      <button id="btn-toggle-crypto" class="btn-sec" type="button">Inspect Canonical Payload &amp; Keys</button>
+    </div>
+    <span id="scenario-desc" class="meta-note subtle" style="margin:0;"></span>
+  </section>
+
+  <!-- Drawer 1: 33 Live Checks -->
+  <section id="drawer-33" class="drawer" aria-live="polite">
+    <h3>Live Browser Functional Verification Suite (33 Checks)</h3>
+    <div id="check-summary" class="check-summary">Click "Run 33 Web Crypto Checks" to execute real ECDSA P-256 and SHA-256 checks in this browser.</div>
+    <div id="check-grid" class="check-grid"></div>
+  </section>
+
+  <!-- Drawer 2: Import & Verify Standalone Proof File -->
+  <section id="drawer-import" class="drawer">
+    <h3>Standalone Proof Verifier (Zero-Knowledge of Undisclosed Lines)</h3>
+    <p class="meta-note subtle" style="margin-top:0;">
+      Export a proof from <strong>One-line proof</strong> mode, inspect it to confirm other charges are absent (or edit a byte to test tamper detection), then upload it here.
+    </p>
+    <div class="import-zone">
+      <input id="proof-file-input" type="file" accept=".json,application/json" />
+      <button id="btn-verify-pasted" class="btn-sec" type="button">Verify JSON below</button>
+    </div>
+    <textarea id="proof-paste" rows="5" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px;border:1px solid var(--border);border-radius:5px;" placeholder='Paste exported "billecho.proof.v1" JSON here or choose a .json file above...'></textarea>
+    <div id="import-result" class="import-result"></div>
+  </section>
+
+  <!-- Drawer 3: Cryptographic Inspector -->
+  <section id="drawer-crypto" class="drawer">
+    <h3>Cryptographic Specification &amp; Active Records</h3>
+    <div class="meta-note subtle">
+      <strong>Hash rules:</strong> <code>Leaf = SHA-256(0x00 || 16-byte salt || canonical line JSON)</code> · <code>Node = SHA-256(0x01 || left || right)</code><br />
+      <strong>Canonicalization:</strong> Compact UTF-8 JSON arrays, fixed field order, ASCII demo text, integer rupees · <strong>Signatures:</strong> ECDSA P-256 (SHA-256), IEEE P1363 64-byte raw <code>r || s</code>
+    </div>
+    <pre id="crypto-dump" class="code-box"></pre>
+  </section>
+
+  <footer class="disclosure">
+    <span>UNIVION: Chronos De Novo (Cybersecurity) · Dev Verma, Kunal Sharma, Jivitesh Karol</span>
+    <span>Synthetic records only · Zero remote APIs · A valid signature cannot confirm a trip took place.</span>
+  </footer>
+</main>
+
+<script>
+"use strict";
+
+const BILLECHO_DATA = {"trustedKeys":{"hospital-p256-v1":{"key_id":"hospital-p256-v1","role":"hospital","label":"Trusted Hospital Issuer (ECDSA P-256)","jwk":{"kty":"EC","crv":"P-256","x":"qeQsk-cOtwNA9jZZdhEDea0HrwnNiM8or35JRnQf6FI","y":"EerwU9LTQlP7gM3Sr2MAQE2iErTftb3wFDmbTIJmjo4","ext":true}},"reply-service-p256-v1":{"key_id":"reply-service-p256-v1","role":"reply","label":"Trusted Reply Service (ECDSA P-256)","jwk":{"kty":"EC","crv":"P-256","x":"pD0_bySjrry--e-g6ayTClGilUTa_ljlJhguaw16o84","y":"PPkxo04MIp7xC07XfcHDXdgZ7IYSPuPtUnaFXtfMX-s","ext":true}}},"rogueKeyId":"unknown-p256-rogue","rogueSampleBill":{"header":{"case_id":"042","version":1,"signer_key_id":"unknown-p256-rogue","prev_root":null,"line_count":4,"merkle_root":"04b1307566867d5f7f3c8ff3a413df554704d50d96bf31ef4d4702da65b63200","signature":"a06078cd8c84a88e7dba9bee9e7764e24497bff4b8370e9567d87d6af4ff51bd26bbd9e1873a5f13e6941b8528e77c4b3fa1cb68edcbd5a8f7fb5bb5835b9413"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"bc37ce6cc73a102486e6c095b16000c5"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"0f17883b4e31aa6b22659098e6f7e719"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"e7e1a36a11240a965dea46d0d7308599"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"65ca7b316aa2e966aced71b788a9b32e"}]},"replyHospitalSigned":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"81c7c7c80155e784cfe7b3b5babac1eb1523be8faa7e850dbc8d0503d1b90df154569fca55c6f272b9e6b93b5a2f0de53996a666d680a9472155cb595994a1a6"},"v2Version3":{"header":{"case_id":"042","version":3,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"dcdd9065e10b5be153de337a960fdd0e72c09b549d1e58370366e2e81f8a8be7","signature":"54b7598925475a6d4de6a7ab6099afdcec62219dbf2e2605ae323b619d7ce864fde1d3feee490ade3b4b014ba85cbed1f46d8f152b6889275bec8abcf38beae8"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"826952ceb8f8221852f8b2b02ae96b55"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"1d50a57abc99262f8f68121aebf6335a"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"e2002a57130615e2a4004386ae8327b5"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"5a6eda57635a5559e2391038f90a1646"}]},"scenarios":[{"id":"same_total","label":"Same total","desc":"Both bills total Rs. 12,000; Room cut offsets a second Ambulance trip.","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"c890b1858554d064d4e4b3205ea2bac0b77e9ef90bd435c5172581b34567e843","signature":"1d4361443363411f9a68cfbca5d04b07b209a262a3cea703419fdd233b1984ff369517faaff7b1c144b6e9e7ee2b5f24b76d94de77144cdb01eecaad4d6a8bcd"},"lines":[{"id":"A","label":"Room","qty":2,"rate":3250,"salt":"2672904d1e8c4c9f6adafb789476ccde"},{"id":"B","label":"Ambulance","qty":2,"rate":1500,"salt":"08197298bc364065445184b86bdfa66a"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"fd7166f36028256e93d13827e430de9f"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"46a89737ba70f8e291fb48b3417fe06d"}]},"reply":{"case_id":"042","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"311451148d3e92b2fb807ceff04b2d2047bd772d9d0e77716a01778a1263acd6e9151e78d7cf51543b7b77a44c3216e146ab2ed65d9cd170d3cc3e61be63fd5f"}},{"id":"unchanged_reordered","label":"Unchanged (reordered)","desc":"Submitted copy has identical charges in a different row order (D, A, B, C).","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"982d271580eed5ffad00d0f94bc6d456eb4adc60d52b9e03a968f23dc41939c9","signature":"fc221be858d8460f3f057d821b6dfe36e57209b3d1f7ec6105c6103dc1b423ca29c8c2d870866e57ed982e18b4e5dda82330c05c822520319a36779b838c74d6"},"lines":[{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"f942ef25a50ebe0556ab625e1386f891"},{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"cdee63829b0a31a5a06cd612368b360c"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"d2828a19f95a053cf218d3ac066ed60a"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"b545f30c9dd3aa17ee7b25a5d5c0db7d"}]},"reply":{"case_id":"042","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"311451148d3e92b2fb807ceff04b2d2047bd772d9d0e77716a01778a1263acd6e9151e78d7cf51543b7b77a44c3216e146ab2ed65d9cd170d3cc3e61be63fd5f"}},{"id":"rate_qty_change","label":"Quantity increase","desc":"Ambulance rises from 1 to 2 trips without a room discount (total rises to Rs. 13,500).","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"92482392cb8f0cc75f1b5419017ebdff2a22f21ae2e29162c46bca463b772c28","signature":"ac0a828a91331f3347a7b153ae0f8d2469672cf116403120d6cea2e0ed59a7d0db0ce0f20ac471bcfbb037207a959810718ca53ed3cafe2feffe27232bfc2b05"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"529cd362310727caaad1a9e57fad4ded"},{"id":"B","label":"Ambulance","qty":2,"rate":1500,"salt":"a6938a5caeb2ee0b2399f3607054eb75"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"5b0ca1d4eb45d59336406f3db5645699"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"e69ae1f214a52b312169773c9b6f9062"}]},"reply":{"case_id":"042","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"311451148d3e92b2fb807ceff04b2d2047bd772d9d0e77716a01778a1263acd6e9151e78d7cf51543b7b77a44c3216e146ab2ed65d9cd170d3cc3e61be63fd5f"}},{"id":"substituted_item","label":"Substituted item","desc":"Line C (Lab) removed and replaced with Line E (Imaging) at the same Rs. 12,000 total.","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"3bd46179320fce26fd759a851d439c29000e5b5d3d9ab39ba854ea20046ce624","signature":"eb6a15601423503e88ae9aeb116dae0ee10bb186975c859008a1f40b78908872494c0f32fd9101041f6feb84817909820769be119fc611df44a2feb017f3fed4"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"93ba906defb84ae899a45ae7dc15d8b0"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"ee6972841f942a6cc2cf5fbd146880c7"},{"id":"E","label":"Imaging","qty":1,"rate":1000,"salt":"f8988022e5ca1ab198909e81874e9562"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"aa74681a7231bf4368baec0e1c676150"}]},"reply":{"case_id":"042","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"311451148d3e92b2fb807ceff04b2d2047bd772d9d0e77716a01778a1263acd6e9151e78d7cf51543b7b77a44c3216e146ab2ed65d9cd170d3cc3e61be63fd5f"}},{"id":"edited_copy","label":"Edited copy (unsigned)","desc":"Submitted copy altered post-signing without re-signing; Merkle root mismatches header.","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"c890b1858554d064d4e4b3205ea2bac0b77e9ef90bd435c5172581b34567e843","signature":"1d4361443363411f9a68cfbca5d04b07b209a262a3cea703419fdd233b1984ff369517faaff7b1c144b6e9e7ee2b5f24b76d94de77144cdb01eecaad4d6a8bcd"},"lines":[{"id":"A","label":"Room","qty":2,"rate":3250,"salt":"2672904d1e8c4c9f6adafb789476ccde"},{"id":"B","label":"Ambulance","qty":3,"rate":1500,"salt":"08197298bc364065445184b86bdfa66a"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"fd7166f36028256e93d13827e430de9f"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"46a89737ba70f8e291fb48b3417fe06d"}]},"reply":{"case_id":"042","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"311451148d3e92b2fb807ceff04b2d2047bd772d9d0e77716a01778a1263acd6e9151e78d7cf51543b7b77a44c3216e146ab2ed65d9cd170d3cc3e61be63fd5f"}},{"id":"invalid_signature","label":"Invalid signature","desc":"One byte flipped in v2 ECDSA P-256 signature; verification halts before comparison.","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"c890b1858554d064d4e4b3205ea2bac0b77e9ef90bd435c5172581b34567e843","signature":"1d4361443263411f9a68cfbca5d04b07b209a262a3cea703419fdd233b1984ff369517faaff7b1c144b6e9e7ee2b5f24b76d94de77144cdb01eecaad4d6a8bcd"},"lines":[{"id":"A","label":"Room","qty":2,"rate":3250,"salt":"2672904d1e8c4c9f6adafb789476ccde"},{"id":"B","label":"Ambulance","qty":2,"rate":1500,"salt":"08197298bc364065445184b86bdfa66a"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"fd7166f36028256e93d13827e430de9f"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"46a89737ba70f8e291fb48b3417fe06d"}]},"reply":{"case_id":"042","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"311451148d3e92b2fb807ceff04b2d2047bd772d9d0e77716a01778a1263acd6e9151e78d7cf51543b7b77a44c3216e146ab2ed65d9cd170d3cc3e61be63fd5f"}},{"id":"wrong_signer_key","label":"Wrong signer role","desc":"v2 signed by Reply Service key instead of Hospital issuer key; role check rejects it.","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"reply-service-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"9ee4124cd886f8da088a68babafbc83ca216795fecb2075d70686b71a454a8e2","signature":"30db48df9f464def3fa0ae4ff5d4701447b83c9a54ad5c0b3a4a4879b421198712f323514ad3aaf52d21ede4d63cf3fed9cabdf89fc76d1764b6fd2eed9747d0"},"lines":[{"id":"A","label":"Room","qty":2,"rate":3250,"salt":"9b7aea52e9094e66e6b333729e4f39e3"},{"id":"B","label":"Ambulance","qty":2,"rate":1500,"salt":"1c1279c434f180c3fee0aaaa93c2a5e2"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"a028de613e6a40cf99156081dc48d851"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"cf159f94526a262fc9ef67bb9dec92c9"}]},"reply":{"case_id":"042","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"311451148d3e92b2fb807ceff04b2d2047bd772d9d0e77716a01778a1263acd6e9151e78d7cf51543b7b77a44c3216e146ab2ed65d9cd170d3cc3e61be63fd5f"}},{"id":"broken_link","label":"Broken version link","desc":"v2 prev_root does not reference v1 Merkle root; version chain check halts review.","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"77675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"745e7b74a586388bf5aba828c828fb68d3baa632c4f4bb23154d2d93ac6c7349","signature":"6543c0a9d5182496ba0c2c0c29b190a2c5c263a2a52f7545514cc0151024faffbdc011b81496d24f6be9d0b6f8e4a36115cefcc6b8d761b2d728f3992ed6a0cb"},"lines":[{"id":"A","label":"Room","qty":2,"rate":3250,"salt":"0f65cdc724e324f332c616d766535ed5"},{"id":"B","label":"Ambulance","qty":2,"rate":1500,"salt":"0807ea11c5bd9b22db814c5968b8babe"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"138c82fbd28faba4e6df80df2fdccf19"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"d990ba230f9592c3105f9628e3699f3f"}]},"reply":{"case_id":"042","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"311451148d3e92b2fb807ceff04b2d2047bd772d9d0e77716a01778a1263acd6e9151e78d7cf51543b7b77a44c3216e146ab2ed65d9cd170d3cc3e61be63fd5f"}},{"id":"wrong_case_reply","label":"Wrong case reply","desc":"Valid reply for Case 041 replayed onto Case 042; case-binding check rejects it.","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"c890b1858554d064d4e4b3205ea2bac0b77e9ef90bd435c5172581b34567e843","signature":"1d4361443363411f9a68cfbca5d04b07b209a262a3cea703419fdd233b1984ff369517faaff7b1c144b6e9e7ee2b5f24b76d94de77144cdb01eecaad4d6a8bcd"},"lines":[{"id":"A","label":"Room","qty":2,"rate":3250,"salt":"2672904d1e8c4c9f6adafb789476ccde"},{"id":"B","label":"Ambulance","qty":2,"rate":1500,"salt":"08197298bc364065445184b86bdfa66a"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"fd7166f36028256e93d13827e430de9f"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"46a89737ba70f8e291fb48b3417fe06d"}]},"reply":{"case_id":"041","version":1,"signer_key_id":"reply-service-p256-v1","bill_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","text":"I remember one ambulance trip.","signature":"7f14070c741b9bfb6852f1ef11cc7037d59aa03e5ffd04bab0938422b45ba1a1b04f7d91b07c350516ba2974c048a1e6ea24c40005f59b6a3edd847316c0b53d"}},{"id":"wrong_version_reply","label":"Reply version mismatch","desc":"Reply bound to v2 instead of discharge v1; version-reference check rejects it.","v1":{"header":{"case_id":"042","version":1,"signer_key_id":"hospital-p256-v1","prev_root":null,"line_count":4,"merkle_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","signature":"66d74bd5bfe8273d7f40a72fc3e401ca687f3171eceb41fbf0bbaa3a5a83a7f1a60ecd20c9263f2a4f41d0a5d971d02154722474b9d35cc55f1926e5882d3baf"},"lines":[{"id":"A","label":"Room","qty":2,"rate":4000,"salt":"7a7b1e0ec4710e123e2a165856c24451"},{"id":"B","label":"Ambulance","qty":1,"rate":1500,"salt":"5e6594993c5cc5979e24ad68b82b1f38"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"1e1d712a2aec22fcd3daa1b2b6cbaa32"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"01e8361b0fa0d9603164a2a4f89b4ab8"}]},"v2":{"header":{"case_id":"042","version":2,"signer_key_id":"hospital-p256-v1","prev_root":"76675b93848185b8879f5bc26c9129b72f3c3d70be34273f74bd870d46c3e1e3","line_count":4,"merkle_root":"c890b1858554d064d4e4b3205ea2bac0b77e9ef90bd435c5172581b34567e843","signature":"1d4361443363411f9a68cfbca5d04b07b209a262a3cea703419fdd233b1984ff369517faaff7b1c144b6e9e7ee2b5f24b76d94de77144cdb01eecaad4d6a8bcd"},"lines":[{"id":"A","label":"Room","qty":2,"rate":3250,"salt":"2672904d1e8c4c9f6adafb789476ccde"},{"id":"B","label":"Ambulance","qty":2,"rate":1500,"salt":"08197298bc364065445184b86bdfa66a"},{"id":"C","label":"Lab","qty":1,"rate":1000,"salt":"fd7166f36028256e93d13827e430de9f"},{"id":"D","label":"Pharmacy","qty":1,"rate":1500,"salt":"46a89737ba70f8e291fb48b3417fe06d"}]},"reply":{"case_id":"042","version":2,"signer_key_id":"reply-service-p256-v1","bill_root":"c890b1858554d064d4e4b3205ea2bac0b77e9ef90bd435c5172581b34567e843","text":"I remember one ambulance trip.","signature":"62d901485470d00e68152ed330fba54eb788c3adaf735b42021d18cd442e263d8358e0d3d3e6a2562ad453d27313d289d7af072937cbc24bd59cd211aaf005e2"}}]};
+
+// ============================================================================
+// Pure Browser Web Crypto Core (Zero external libraries, offline-capable)
+// ============================================================================
+const enc = new TextEncoder();
+const importedKeyCache = new Map();
+
+function ensureWebCrypto() {
+  if (!window.crypto || !window.crypto.subtle) {
+    throw new Error("Web Crypto API (crypto.subtle) requires HTTPS or localhost.");
+  }
+}
+
+function hexToBytes(hex) {
+  if (typeof hex !== "string" || hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) {
+    throw new Error("Invalid hex string");
+  }
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function bytesToHex(buf) {
+  const arr = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < arr.length; i++) {
+    s += arr[i].toString(16).padStart(2, "0");
+  }
+  return s;
+}
+
+function concatBytes(...arrays) {
+  let total = 0;
+  for (const a of arrays) total += a.length;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const a of arrays) {
+    out.set(a, off);
+    off += a.length;
+  }
+  return out;
+}
+
+function flipHexByte(hex, byteIndex = 0) {
+  const b = hexToBytes(hex);
+  b[byteIndex] ^= 0x01;
+  return bytesToHex(b);
+}
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function isPowerOfTwo(n) {
+  return Number.isInteger(n) && n >= 1 && (n & (n - 1)) === 0;
+}
+
+function isAsciiString(s) {
+  if (typeof s !== "string") return false;
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) > 127) return false;
+  }
+  return true;
+}
+
+function escHtml(val) {
+  return String(val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function canonicalLineBytes(line) {
+  if (!isAsciiString(line.id) || !isAsciiString(line.label) ||
+      !Number.isInteger(line.qty) || !Number.isInteger(line.rate)) {
+    throw new Error("Line fields must use ASCII text and integer rupees");
+  }
+  return enc.encode(JSON.stringify([line.id, line.label, line.qty, line.rate]));
+}
+
+function canonicalHeaderBytes(hdr) {
+  return enc.encode(JSON.stringify([
+    "billecho.bill.v1",
+    hdr.case_id,
+    hdr.version,
+    hdr.signer_key_id,
+    hdr.prev_root,
+    hdr.line_count,
+    hdr.merkle_root,
+  ]));
+}
+
+function canonicalReplyBytes(rep) {
+  return enc.encode(JSON.stringify([
+    "billecho.reply.v1",
+    rep.case_id,
+    rep.version,
+    rep.signer_key_id,
+    rep.bill_root,
+    rep.text,
+  ]));
+}
+
+async function sha256(bytes) {
+  ensureWebCrypto();
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return new Uint8Array(digest);
+}
+
+async function hashLeaf(saltHex, line) {
+  const salt = hexToBytes(saltHex);
+  if (salt.length !== 16) throw new Error("Salt must be exactly 16 bytes");
+  const pre = concatBytes(new Uint8Array([0x00]), salt, canonicalLineBytes(line));
+  return await sha256(pre);
+}
+
+async function hashNode(leftBytes, rightBytes) {
+  const pre = concatBytes(new Uint8Array([0x01]), leftBytes, rightBytes);
+  return await sha256(pre);
+}
+
+async function buildMerkleTree(lines) {
+  if (!Array.isArray(lines) || !isPowerOfTwo(lines.length)) {
+    throw new Error("Line count must be a power of two");
+  }
+  const seen = new Set();
+  for (const ln of lines) {
+    if (seen.has(ln.id)) throw new Error("Duplicate line ID: " + ln.id);
+    seen.add(ln.id);
+  }
+  let level = [];
+  for (const ln of lines) {
+    level.push(await hashLeaf(ln.salt, ln));
+  }
+  const levels = [level];
+  while (level.length > 1) {
+    const next = [];
+    for (let i = 0; i < level.length; i += 2) {
+      next.push(await hashNode(level[i], level[i + 1]));
+    }
+    levels.push(next);
+    level = next;
+  }
+  return levels;
+}
+
+async function buildInclusionProof(bill, index) {
+  const levels = await buildMerkleTree(bill.lines);
+  const ln = bill.lines[index];
+  const siblings = [];
+  let idx = index;
+  for (let lvl = 0; lvl < levels.length - 1; lvl++) {
+    const sibIdx = idx ^ 1;
+    siblings.push({
+      level: lvl + 1,
+      position: (idx & 1) === 1 ? "left" : "right",
+      hash: bytesToHex(levels[lvl][sibIdx]),
+    });
+    idx >>= 1;
+  }
+  return {
+    schema: "billecho.proof.v1",
+    index: index,
+    line: {
+      id: ln.id,
+      label: ln.label,
+      qty: ln.qty,
+      rate: ln.rate,
+    },
+    salt: ln.salt,
+    siblings: siblings,
+    header: deepClone(bill.header),
+  };
+}
+
+async function getTrustedCryptoKey(keyId, expectedRole) {
+  ensureWebCrypto();
+  const entry = BILLECHO_DATA.trustedKeys[keyId];
+  if (!entry || entry.role !== expectedRole) return null;
+  if (!importedKeyCache.has(keyId)) {
+    const k = await crypto.subtle.importKey(
+      "jwk",
+      entry.jwk,
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["verify"]
+    );
+    importedKeyCache.set(keyId, k);
+  }
+  return importedKeyCache.get(keyId);
+}
+
+async function verifyP256(cryptoKey, sigHex, payloadBytes) {
+  try {
+    const sig = hexToBytes(sigHex);
+    if (sig.length !== 64) return false;
+    return await crypto.subtle.verify(
+      { name: "ECDSA", hash: { name: "SHA-256" } },
+      cryptoKey,
+      sig,
+      payloadBytes
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+async function verifyFullCase(v1, v2, reply) {
+  const k1 = await getTrustedCryptoKey(v1.header.signer_key_id, "hospital");
+  if (!k1) return { ok: false, code: "UNTRUSTED_BILL_KEY", reason: "v1 signer key is not a trusted hospital issuer key" };
+  if (!(await verifyP256(k1, v1.header.signature, canonicalHeaderBytes(v1.header)))) {
+    return { ok: false, code: "INVALID_V1_SIG", reason: "Invalid ECDSA P-256 signature on v1 bill" };
+  }
+
+  const k2 = await getTrustedCryptoKey(v2.header.signer_key_id, "hospital");
+  if (!k2) return { ok: false, code: "UNTRUSTED_BILL_KEY", reason: "v2 signer key is not a trusted hospital issuer key" };
+  if (!(await verifyP256(k2, v2.header.signature, canonicalHeaderBytes(v2.header)))) {
+    return { ok: false, code: "INVALID_V2_SIG", reason: "Invalid ECDSA P-256 signature on v2 bill" };
+  }
+
+  const kr = await getTrustedCryptoKey(reply.signer_key_id, "reply");
+  if (!kr) return { ok: false, code: "UNTRUSTED_REPLY_KEY", reason: "Reply signer key is not a trusted reply service key" };
+  if (!(await verifyP256(kr, reply.signature, canonicalReplyBytes(reply)))) {
+    return { ok: false, code: "INVALID_REPLY_SIG", reason: "Invalid ECDSA P-256 signature on patient reply" };
+  }
+
+  for (const [label, bill] of [["v1", v1], ["v2", v2]]) {
+    if (bill.lines.length !== bill.header.line_count) {
+      return { ok: false, code: "LINE_COUNT_MISMATCH", reason: label + " line count does not match signed header" };
+    }
+    let rootHex;
+    try {
+      const levels = await buildMerkleTree(bill.lines);
+      rootHex = bytesToHex(levels[levels.length - 1][0]);
+    } catch (e) {
+      return { ok: false, code: "TREE_ERROR", reason: label + ": " + e.message };
+    }
+    if (rootHex !== bill.header.merkle_root) {
+      return { ok: false, code: "ROOT_MISMATCH", reason: label + " recomputed Merkle root does not match signed header" };
+    }
+  }
+
+  if (v1.header.case_id !== v2.header.case_id || reply.case_id !== v1.header.case_id) {
+    return { ok: false, code: "CASE_MISMATCH", reason: "Case ID mismatch across bills and reply" };
+  }
+  if (v1.header.version !== 1 || v2.header.version !== v1.header.version + 1) {
+    return { ok: false, code: "VERSION_ORDER", reason: "Invalid version sequence (expected v1 -> v2)" };
+  }
+  if (v1.header.prev_root !== null) {
+    return { ok: false, code: "INVALID_GENESIS_PREV", reason: "v1 prev_root must be null" };
+  }
+  if (v2.header.prev_root !== v1.header.merkle_root) {
+    return { ok: false, code: "BROKEN_PREV_LINK", reason: "v2 prev_root does not match signed v1 Merkle root" };
+  }
+  if (reply.version !== v1.header.version || reply.bill_root !== v1.header.merkle_root) {
+    return { ok: false, code: "REPLY_BINDING_MISMATCH", reason: "Reply does not reference v1 version and signed root" };
+  }
+
+  const m1 = new Map(v1.lines.map(l => [l.id, l]));
+  const m2 = new Map(v2.lines.map(l => [l.id, l]));
+  const orderedIds = [...v1.lines.map(l => l.id)];
+  for (const l of v2.lines) {
+    if (!m1.has(l.id)) orderedIds.push(l.id);
+  }
+
+  let changedCount = 0;
+  const rows = [];
+  for (const id of orderedIds) {
+    const a = m1.get(id) || null;
+    const b = m2.get(id) || null;
+    let status = "Same";
+    if (a && b) {
+      if (a.label !== b.label || a.qty !== b.qty || a.rate !== b.rate) {
+        status = "Review";
+      }
+    } else if (a && !b) {
+      status = "Removed";
+    } else {
+      status = "Added";
+    }
+    if (status !== "Same") changedCount++;
+    rows.push({ id, v1: a, v2: b, status });
+  }
+
+  const totalV1 = v1.lines.reduce((acc, l) => acc + l.qty * l.rate, 0);
+  const totalV2 = v2.lines.reduce((acc, l) => acc + l.qty * l.rate, 0);
+
+  return {
+    ok: true,
+    changedCount,
+    totalV1,
+    totalV2,
+    rows,
+  };
+}
+
+async function verifySingleProof(proof) {
+  if (!proof || proof.schema !== "billecho.proof.v1" || !proof.header || !proof.line || !Array.isArray(proof.siblings)) {
+    return { ok: false, code: "BAD_SCHEMA", reason: "Invalid or incomplete proof JSON schema" };
+  }
+  const hdr = proof.header;
+  const k = await getTrustedCryptoKey(hdr.signer_key_id, "hospital");
+  if (!k) {
+    return { ok: false, code: "UNTRUSTED_KEY", reason: "Signer key is missing or not a trusted hospital issuer key" };
+  }
+  if (!(await verifyP256(k, hdr.signature, canonicalHeaderBytes(hdr)))) {
+    return { ok: false, code: "INVALID_SIG", reason: "Header ECDSA P-256 signature failed verification" };
+  }
+  if (!isPowerOfTwo(hdr.line_count)) {
+    return { ok: false, code: "NON_POW2", reason: "line_count must be a power of two" };
+  }
+  const idx = proof.index;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= hdr.line_count) {
+    return { ok: false, code: "BAD_INDEX", reason: "Leaf index out of range" };
+  }
+  const expectedDepth = Math.log2(hdr.line_count);
+  if (proof.siblings.length !== expectedDepth) {
+    return { ok: false, code: "BAD_DEPTH", reason: "Sibling proof length does not match tree depth" };
+  }
+
+  let cur;
+  try {
+    cur = await hashLeaf(proof.salt, proof.line);
+  } catch (e) {
+    return { ok: false, code: "BAD_LEAF", reason: e.message };
+  }
+
+  let walk = idx;
+  for (const sib of proof.siblings) {
+    let sibBytes;
+    try {
+      sibBytes = hexToBytes(sib.hash);
+    } catch (e) {
+      return { ok: false, code: "BAD_SIBLING", reason: "Invalid sibling hex hash" };
+    }
+    if (sibBytes.length !== 32) {
+      return { ok: false, code: "BAD_SIBLING", reason: "Sibling hash must be 32 bytes" };
+    }
+    if ((walk & 1) === 0) {
+      cur = await hashNode(cur, sibBytes);
+    } else {
+      cur = await hashNode(sibBytes, cur);
+    }
+    walk >>= 1;
+  }
+
+  const rebuilt = bytesToHex(cur);
+  if (rebuilt !== hdr.merkle_root) {
+    return { ok: false, code: "ROOT_MISMATCH", reason: "Rebuilt root does not match signed Merkle root", rebuiltRoot: rebuilt };
+  }
+  return { ok: true, rebuiltRoot: rebuilt };
+}
+
+// ============================================================================
+// UI Formatting & Rendering
+// ============================================================================
+function fmtINR(n) {
+  return "₹" + Number(n).toLocaleString("en-IN");
+}
+
+function fmtLineAmt(ln) {
+  if (!ln) return "—";
+  return `${ln.qty} × ${fmtINR(ln.rate)}`;
+}
+
+function shortHex(h, n = 12) {
+  return h.slice(0, n) + "...";
+}
+
+let activeLineIndex = 1; // Defaults to B (Ambulance) matching Slide 7 screenshot
+let lastExportedProof = null;
+
+const elScenario = document.getElementById("sel-scenario");
+const elMode = document.getElementById("sel-mode");
+const elVersion = document.getElementById("sel-version");
+const elVariant = document.getElementById("sel-variant");
+const elLinePicker = document.getElementById("line-picker");
+const elLinePills = document.getElementById("line-pills");
+const elBanner = document.getElementById("status-banner");
+const elStatusText = document.getElementById("status-text");
+const elStatusTiming = document.getElementById("status-timing");
+const elThead = document.getElementById("result-thead");
+const elTbody = document.getElementById("result-tbody");
+const elFooter = document.getElementById("footer-notes");
+const elExportBtn = document.getElementById("btn-export");
+const elScenarioDesc = document.getElementById("scenario-desc");
+const elCryptoDump = document.getElementById("crypto-dump");
+
+function populateScenarios() {
+  elScenario.innerHTML = "";
+  for (const sc of BILLECHO_DATA.scenarios) {
+    const opt = document.createElement("option");
+    opt.value = sc.id;
+    opt.textContent = sc.label;
+    elScenario.appendChild(opt);
+  }
+}
+
+function getCurrentScenario() {
+  return BILLECHO_DATA.scenarios.find(s => s.id === elScenario.value) || BILLECHO_DATA.scenarios[0];
+}
+
+function applyProofVariant(proof, variant, sc) {
+  const p = deepClone(proof);
+  if (variant === "tamper_rate") {
+    p.line.rate = p.line.rate + 1500;
+  } else if (variant === "tamper_salt") {
+    p.salt = flipHexByte(p.salt, 0);
+  } else if (variant === "tamper_sibling") {
+    p.siblings[0].hash = flipHexByte(p.siblings[0].hash, 0);
+  } else if (variant === "tamper_index") {
+    p.index = p.index === 0 ? 1 : 0;
+  } else if (variant === "tamper_sig") {
+    p.header.signature = flipHexByte(p.header.signature, 3);
+  } else if (variant === "untrusted_key") {
+    return buildInclusionProof(BILLECHO_DATA.rogueSampleBill, Math.min(activeLineIndex, BILLECHO_DATA.rogueSampleBill.lines.length - 1));
+  }
+  return Promise.resolve(p);
+}
+
+async function render() {
+  const sc = getCurrentScenario();
+  const mode = elMode.value;
+  const ver = elVersion.value;
+  const variant = elVariant.value;
+  elScenarioDesc.textContent = sc.desc;
+
+  // Enable/disable proof-only dropdowns cleanly
+  elVersion.disabled = (mode === "full");
+  elVariant.disabled = (mode === "full");
+
+  const t0 = performance.now();
+
+  try {
+    ensureWebCrypto();
+
+    if (mode === "full") {
+      elLinePicker.classList.remove("visible");
+      elExportBtn.style.display = "none";
+      lastExportedProof = null;
+
+      const res = await verifyFullCase(sc.v1, sc.v2, sc.reply);
+      const dt = (performance.now() - t0).toFixed(2);
+      elStatusTiming.textContent = `Verified locally in ${dt} ms`;
+
+      if (res.ok) {
+        elBanner.classList.remove("error");
+        const lead = res.changedCount > 0 ? "Review changes" : "No changes";
+        elStatusText.innerHTML = `${lead}<span class="bsep">/</span>Both roots and all three signatures verified`;
+
+        elThead.innerHTML = `<tr><th>Item</th><th>Patient copy</th><th>Submitted copy</th><th>Result</th></tr>`;
+        let rowsHtml = "";
+        for (const row of res.rows) {
+          const itemLabel = (row.v1 || row.v2).label;
+          const cls = row.status === "Same" ? "" : "cell-review";
+          rowsHtml += `<tr>
+            <td>${itemLabel}</td>
+            <td>${fmtLineAmt(row.v1)}</td>
+            <td>${fmtLineAmt(row.v2)}</td>
+            <td class="${cls}">${row.status}</td>
+          </tr>`;
+        }
+        const totalStatus = res.totalV1 === res.totalV2 ? "Equal" : "Changed";
+        const totalCls = res.totalV1 === res.totalV2 ? "" : "cell-review";
+        rowsHtml += `<tr class="total-row">
+          <td>Total</td>
+          <td>${fmtINR(res.totalV1)}</td>
+          <td>${fmtINR(res.totalV2)}</td>
+          <td class="${totalCls}">${totalStatus}</td>
+        </tr>`;
+        elTbody.innerHTML = rowsHtml;
+
+        elFooter.innerHTML = `
+          <div class="meta-note"><strong>Reply on version 1 only</strong> &nbsp;&nbsp;“${sc.reply.text}”</div>
+          <div class="meta-note subtle">${res.changedCount} row${res.changedCount === 1 ? "" : "s"} changed. The recorded reply remains cryptographically bound to version 1 root <code>${shortHex(sc.v1.header.merkle_root, 16)}</code>.</div>
+        `;
+      } else {
+        elBanner.classList.add("error");
+        elStatusText.innerHTML = `Stop review<span class="bsep">/</span>${res.reason}`;
+
+        elThead.innerHTML = `<tr><th>Check</th><th>Record</th><th>Outcome</th><th>Next step</th></tr>`;
+        elTbody.innerHTML = `
+          <tr><td>Cryptographic check</td><td>Record set (${res.code})</td><td class="cell-stop">Stopped</td><td class="cell-stop">Check source</td></tr>
+          <tr><td>Line comparison</td><td>Line items</td><td>Skipped</td><td>Wait for valid copy</td></tr>
+          <tr><td>Patient reply</td><td>Version ${sc.reply.version}</td><td>Withheld</td><td>Keep separate</td></tr>
+        `;
+        elFooter.innerHTML = `
+          <div class="meta-note"><strong>Comparison halted before displaying charges.</strong> Request valid signed source records before reviewing.</div>
+        `;
+      }
+
+      elCryptoDump.textContent = JSON.stringify({
+        canonical_v1_header: ["billecho.bill.v1", sc.v1.header.case_id, sc.v1.header.version, sc.v1.header.signer_key_id, sc.v1.header.prev_root, sc.v1.header.line_count, sc.v1.header.merkle_root],
+        canonical_v2_header: ["billecho.bill.v1", sc.v2.header.case_id, sc.v2.header.version, sc.v2.header.signer_key_id, sc.v2.header.prev_root, sc.v2.header.line_count, sc.v2.header.merkle_root],
+        canonical_reply: ["billecho.reply.v1", sc.reply.case_id, sc.reply.version, sc.reply.signer_key_id, sc.reply.bill_root, sc.reply.text],
+        v1_signature_p256_hex: sc.v1.header.signature,
+        v2_signature_p256_hex: sc.v2.header.signature,
+        reply_signature_p256_hex: sc.reply.signature,
+        trusted_keys: BILLECHO_DATA.trustedKeys,
+      }, null, 2);
+
+    } else {
+      // One-line proof mode
+      const bill = ver === "1" ? sc.v1 : sc.v2;
+      if (activeLineIndex >= bill.lines.length) activeLineIndex = 0;
+
+      // Render line selector pills
+      elLinePicker.classList.add("visible");
+      elLinePills.innerHTML = "";
+      bill.lines.forEach((ln, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "line-pill" + (i === activeLineIndex ? " active" : "");
+        b.textContent = `${ln.id}: ${ln.label}`;
+        b.addEventListener("click", () => { activeLineIndex = i; render(); });
+        elLinePills.appendChild(b);
+      });
+
+      const baseProof = await buildInclusionProof(bill, activeLineIndex);
+      const proof = await applyProofVariant(baseProof, variant, sc);
+      lastExportedProof = proof;
+
+      const res = await verifySingleProof(proof);
+      const dt = (performance.now() - t0).toFixed(2);
+      elStatusTiming.textContent = `Proof verified in ${dt} ms`;
+
+      if (res.ok) {
+        elBanner.classList.remove("error");
+        elStatusText.innerHTML = `Verified<span class="bsep">/</span>${proof.line.label} line belongs to this version`;
+      } else {
+        elBanner.classList.add("error");
+        elStatusText.innerHTML = `Rejected<span class="bsep">/</span>${res.reason}`;
+      }
+
+      elThead.innerHTML = `<tr><th>Record</th><th>Line</th><th>Value</th><th>Proof</th></tr>`;
+      let rowsHtml = `
+        <tr>
+          <td>${proof.header.case_id} / v${proof.header.version}</td>
+          <td>${proof.line.id} &nbsp;${proof.line.label}</td>
+          <td>${fmtLineAmt(proof.line)}</td>
+          <td>${proof.siblings.length} sibling hashes (idx ${proof.index})</td>
+        </tr>
+        <tr>
+          <td>Leaf</td>
+          <td>${proof.line.id}</td>
+          <td>Salt (16 B)</td>
+          <td class="mono">${shortHex(proof.salt, 12)}</td>
+        </tr>
+      `;
+      for (const sib of proof.siblings) {
+        const posLabel = sib.position === "left" ? "Left sibling" : "Right sibling";
+        rowsHtml += `
+          <tr>
+            <td>Level ${sib.level}</td>
+            <td>${posLabel}</td>
+            <td>SHA-256</td>
+            <td class="mono">${shortHex(sib.hash, 12)}</td>
+          </tr>
+        `;
+      }
+      rowsHtml += `
+        <tr>
+          <td>Issuer</td>
+          <td>Signed root</td>
+          <td>ECDSA P-256</td>
+          <td class="mono ${res.ok ? "" : "cell-stop"}">${shortHex(proof.header.merkle_root, 12)}</td>
+        </tr>
+      `;
+      elTbody.innerHTML = rowsHtml;
+
+      const hiddenLabels = bill.lines.filter((_, i) => i !== activeLineIndex).map(l => l.label.toLowerCase());
+      const hiddenText = hiddenLabels.length > 1
+        ? hiddenLabels.slice(0, -1).join(", ") + " and " + hiddenLabels[hiddenLabels.length - 1]
+        : hiddenLabels[0];
+
+      const proofBytes = enc.encode(JSON.stringify(proof)).length;
+      const fullBillBytes = enc.encode(JSON.stringify(bill)).length;
+
+      elFooter.innerHTML = `
+        <div class="root-line"><strong>Signed root</strong> &nbsp;${proof.header.merkle_root}</div>
+        <div class="meta-note subtle">The exported proof (${proofBytes} B vs ${fullBillBytes} B full bill) omits ${hiddenText} values. It cannot prove a trip took place.</div>
+      `;
+      elExportBtn.style.display = "block";
+      elCryptoDump.textContent = JSON.stringify(proof, null, 2);
+    }
+  } catch (err) {
+    elBanner.classList.add("error");
+    elStatusText.textContent = "Error: " + err.message;
+    elStatusTiming.textContent = "";
+  }
+}
+
+// Export standalone single-line proof JSON
+elExportBtn.addEventListener("click", () => {
+  if (!lastExportedProof) return;
+  const blob = new Blob([JSON.stringify(lastExportedProof, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const p = lastExportedProof;
+  a.href = url;
+  a.download = `BillEcho_case${p.header.case_id}_v${p.header.version}_line${p.line.id}_${elVariant.value}.proof.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+});
+
+// ============================================================================
+// 33 Real Browser Web Crypto Checks (1:1 parity with Python suite)
+// ============================================================================
+async function run33BrowserChecks() {
+  const scById = Object.fromEntries(BILLECHO_DATA.scenarios.map(s => [s.id, s]));
+  const v1 = scById.same_total.v1;
+  const v2 = scById.same_total.v2;
+  const rep = scById.same_total.reply;
+  const results = [];
+  const tStart = performance.now();
+
+  async function run(num, name, fn) {
+    let ok = false;
+    try { ok = Boolean(await fn()); } catch (_) { ok = false; }
+    results.push({ num, name, ok });
+  }
+
+  // Group A: Canonicalization & Merkle Tree (1-7)
+  await run(1, "Canonical line JSON bytes match spec", () =>
+    new TextDecoder().decode(canonicalLineBytes(v1.lines[1])) === '["B","Ambulance",1,1500]');
+  await run(2, "Domain separation 0x00 vs 0x01", async () => {
+    const z = new Uint8Array(32).fill(0xaa);
+    const h0 = bytesToHex(await sha256(concatBytes(new Uint8Array([0x00]), z)));
+    const h1 = bytesToHex(await sha256(concatBytes(new Uint8Array([0x01]), z)));
+    return h0 !== h1;
+  });
+  await run(3, "Per-line 16-byte salt randomizes leaf hash", async () => {
+    const s1 = "00112233445566778899aabbccddeeff";
+    const s2 = "ffeeddccbbaa99887766554433221100";
+    return bytesToHex(await hashLeaf(s1, v1.lines[1])) !== bytesToHex(await hashLeaf(s2, v1.lines[1]));
+  });
+  await run(4, "Recompute v1 Merkle root matches header", async () => {
+    const lvls = await buildMerkleTree(v1.lines);
+    return bytesToHex(lvls[lvls.length - 1][0]) === v1.header.merkle_root;
+  });
+  await run(5, "Recompute v2 Merkle root matches header", async () => {
+    const lvls = await buildMerkleTree(v2.lines);
+    return bytesToHex(lvls[lvls.length - 1][0]) === v2.header.merkle_root;
+  });
+  await run(6, "Duplicate line IDs rejected in JS", async () => {
+    const dup = deepClone(v1.lines);
+    dup[3].id = "A";
+    try { await buildMerkleTree(dup); return false; } catch (_) { return true; }
+  });
+  await run(7, "Non-power-of-two bill length rejected", async () => {
+    try { await buildMerkleTree(v1.lines.slice(0, 3)); return false; } catch (_) { return true; }
+  });
+
+  // Group B: ECDSA P-256 & Key-Role Isolation (8-14)
+  await run(8, "v1 Hospital ECDSA P-256 signature verifies", async () => {
+    const k = await getTrustedCryptoKey(v1.header.signer_key_id, "hospital");
+    return await verifyP256(k, v1.header.signature, canonicalHeaderBytes(v1.header));
+  });
+  await run(9, "v2 Hospital ECDSA P-256 signature verifies", async () => {
+    const k = await getTrustedCryptoKey(v2.header.signer_key_id, "hospital");
+    return await verifyP256(k, v2.header.signature, canonicalHeaderBytes(v2.header));
+  });
+  await run(10, "Reply Service ECDSA P-256 signature verifies", async () => {
+    const k = await getTrustedCryptoKey(rep.signer_key_id, "reply");
+    return await verifyP256(k, rep.signature, canonicalReplyBytes(rep));
+  });
+  await run(11, "Corrupted v1 signature stops review", async () => {
+    const bad = deepClone(v1);
+    bad.header.signature = flipHexByte(bad.header.signature, 0);
+    return !(await verifyFullCase(bad, v2, rep)).ok;
+  });
+  await run(12, "Corrupted v2 signature stops review", async () =>
+    !(await verifyFullCase(v1, scById.invalid_signature.v2, rep)).ok);
+  await run(13, "Corrupted reply signature stops review", async () => {
+    const badR = deepClone(rep);
+    badR.signature = flipHexByte(badR.signature, 0);
+    return !(await verifyFullCase(v1, v2, badR)).ok;
+  });
+  await run(14, "Key-role isolation blocks wrong-role signers", async () => {
+    const a = await verifyFullCase(v1, scById.wrong_signer_key.v2, rep);
+    const b = await verifyFullCase(v1, v2, BILLECHO_DATA.replyHospitalSigned);
+    return !a.ok && !b.ok;
+  });
+
+  // Group C: Version Chain & Anti-Replay (15-20)
+  await run(15, "Post-signing edit to v2 stops review", async () =>
+    (await verifyFullCase(v1, scById.edited_copy.v2, rep)).code === "ROOT_MISMATCH");
+  await run(16, "Post-signing edit to v1 stops review", async () => {
+    const badV1 = deepClone(v1);
+    badV1.lines[0].rate = 3000;
+    return (await verifyFullCase(badV1, v2, rep)).code === "ROOT_MISMATCH";
+  });
+  await run(17, "Broken prev_root link stops review", async () =>
+    (await verifyFullCase(v1, scById.broken_link.v2, rep)).code === "BROKEN_PREV_LINK");
+  await run(18, "Cross-case reply replay stops review", async () =>
+    (await verifyFullCase(v1, v2, scById.wrong_case_reply.reply)).code === "CASE_MISMATCH");
+  await run(19, "Non-consecutive version sequence stops review", async () =>
+    (await verifyFullCase(v1, BILLECHO_DATA.v2Version3, rep)).code === "VERSION_ORDER");
+  await run(20, "Reply targeting v2 instead of v1 stops review", async () =>
+    (await verifyFullCase(v1, v2, scById.wrong_version_reply.reply)).code === "REPLY_BINDING_MISMATCH");
+
+  // Group D: Line Comparison & Offset Detection (21-25)
+  await run(21, "Same-total offsetting edit flags exact 2 rows", async () => {
+    const r = await verifyFullCase(v1, v2, rep);
+    return r.ok && r.changedCount === 2 && r.totalV1 === 12000 && r.totalV2 === 12000;
+  });
+  await run(22, "Reordered identical bill flags 0 edits", async () => {
+    const r = await verifyFullCase(v1, scById.unchanged_reordered.v2, rep);
+    return r.ok && r.changedCount === 0;
+  });
+  await run(23, "Non-offsetting quantity rise flags 1 row", async () => {
+    const r = await verifyFullCase(v1, scById.rate_qty_change.v2, rep);
+    return r.ok && r.changedCount === 1 && r.totalV2 === 13500;
+  });
+  await run(24, "Substituted line ID flags removed + added", async () => {
+    const r = await verifyFullCase(v1, scById.substituted_item.v2, rep);
+    return r.ok && r.changedCount === 2;
+  });
+  await run(25, "Reply remains cryptographically pinned to v1 root", () =>
+    rep.version === 1 && rep.bill_root === v1.header.merkle_root && rep.bill_root !== v2.header.merkle_root);
+
+  // Group E: Selective-Disclosure Merkle Proofs (26-33)
+  const pBV1 = await buildInclusionProof(v1, 1);
+  await run(26, "One-line proof for B (Ambulance, idx 1) v1 verifies", async () =>
+    (await verifySingleProof(pBV1)).ok);
+  await run(27, "One-line proofs for A (0), C (2), D (3) v1 verify", async () => {
+    for (const idx of [0, 2, 3]) {
+      const p = await buildInclusionProof(v1, idx);
+      if (!(await verifySingleProof(p)).ok) return false;
+    }
+    return true;
+  });
+  await run(28, "One-line proof for B (Ambulance, idx 1) v2 verifies", async () =>
+    (await verifySingleProof(await buildInclusionProof(v2, 1))).ok);
+  await run(29, "Exported proof omits Room, Lab, and Pharmacy", () => {
+    const s = JSON.stringify(pBV1);
+    return ["Room", "Lab", "Pharmacy", "4000", "1000"].every(w => !s.includes(w));
+  });
+  await run(30, "Tampered proof line amount fails verification", async () => {
+    const p = deepClone(pBV1); p.line.rate = 3000;
+    return (await verifySingleProof(p)).code === "ROOT_MISMATCH";
+  });
+  await run(31, "Tampered proof salt fails verification", async () => {
+    const p = deepClone(pBV1); p.salt = flipHexByte(p.salt, 0);
+    return (await verifySingleProof(p)).code === "ROOT_MISMATCH";
+  });
+  await run(32, "Tampered sibling hash or leaf index fails", async () => {
+    const p1 = deepClone(pBV1); p1.siblings[0].hash = flipHexByte(p1.siblings[0].hash, 0);
+    const p2 = deepClone(pBV1); p2.index = 0;
+    return (await verifySingleProof(p1)).code === "ROOT_MISMATCH" &&
+           (await verifySingleProof(p2)).code === "ROOT_MISMATCH";
+  });
+  await run(33, "Tampered signature or untrusted key rejects proof", async () => {
+    const p1 = deepClone(pBV1); p1.header.signature = flipHexByte(p1.header.signature, 2);
+    const p2 = await buildInclusionProof(BILLECHO_DATA.rogueSampleBill, 1);
+    return (await verifySingleProof(p1)).code === "INVALID_SIG" &&
+           (await verifySingleProof(p2)).code === "UNTRUSTED_KEY";
+  });
+
+  const elapsed = (performance.now() - tStart).toFixed(1);
+  const passed = results.filter(r => r.ok).length;
+  document.getElementById("check-summary").textContent =
+    `${passed} / ${results.length} functional Web Crypto checks passed in ${elapsed} ms`;
+
+  const grid = document.getElementById("check-grid");
+  grid.innerHTML = results.map(r => `
+    <div class="chk-item">
+      <span class="${r.ok ? "chk-pass" : "chk-fail"}">${r.ok ? "PASS" : "FAIL"}</span>
+      <span>#${r.num} ${r.name}</span>
+    </div>
+  `).join("");
+}
+
+// Drawer toggles & Proof JSON Importer
+function toggleDrawer(id) {
+  for (const d of ["drawer-33", "drawer-import", "drawer-crypto"]) {
+    const el = document.getElementById(d);
+    if (d === id) el.classList.toggle("open");
+    else el.classList.remove("open");
+  }
+}
+
+document.getElementById("btn-run-33").addEventListener("click", async () => {
+  document.getElementById("drawer-33").classList.add("open");
+  document.getElementById("drawer-import").classList.remove("open");
+  document.getElementById("drawer-crypto").classList.remove("open");
+  document.getElementById("check-summary").textContent = "Running 33 Web Crypto assertions...";
+  await run33BrowserChecks();
+});
+
+document.getElementById("btn-toggle-import").addEventListener("click", () => toggleDrawer("drawer-import"));
+document.getElementById("btn-toggle-crypto").addEventListener("click", () => toggleDrawer("drawer-crypto"));
+
+async function verifyImportedJsonText(rawText) {
+  const out = document.getElementById("import-result");
+  try {
+    const parsed = JSON.parse(rawText);
+    const t0 = performance.now();
+    const res = await verifySingleProof(parsed);
+    const dt = (performance.now() - t0).toFixed(2);
+    if (res.ok) {
+      out.className = "import-result ok";
+      out.innerHTML = `<strong>VERIFIED (${escHtml(dt)} ms):</strong> Case ${escHtml(parsed.header.case_id)} v${escHtml(parsed.header.version)} — Line <strong>${escHtml(parsed.line.id)} (${escHtml(parsed.line.label)}: ${escHtml(fmtLineAmt(parsed.line))})</strong> matches ECDSA P-256 signed root <code>${escHtml(shortHex(res.rebuiltRoot, 20))}</code>.`;
+    } else {
+      out.className = "import-result err";
+      out.innerHTML = `<strong>REJECTED (${escHtml(res.code)}):</strong> ${escHtml(res.reason)}`;
+    }
+  } catch (e) {
+    out.className = "import-result err";
+    out.textContent = "Invalid JSON: " + e.message;
+  }
+}
+
+document.getElementById("proof-file-input").addEventListener("change", (ev) => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    document.getElementById("proof-paste").value = reader.result;
+    verifyImportedJsonText(reader.result);
+  };
+  reader.readAsText(file);
+});
+
+document.getElementById("btn-verify-pasted").addEventListener("click", () => {
+  verifyImportedJsonText(document.getElementById("proof-paste").value);
+});
+
+// Event wiring
+elScenario.addEventListener("change", render);
+elMode.addEventListener("change", render);
+elVersion.addEventListener("change", render);
+elVariant.addEventListener("change", render);
+
+populateScenarios();
+render();
+</script>
+</body>
+</html>
