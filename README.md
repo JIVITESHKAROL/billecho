@@ -1,7 +1,7 @@
 # BillEcho — Hospital Bill Claim Integrity
 
 **UNIVION: Chronos De Novo (Cybersecurity Track)**  
-Team: Jivitesh Karol, Dev Verma, Kunal Sharma, Amartya Prabhu
+Team QuadCipher: Jivitesh Karol, Dev Verma, Kunal Sharma, Amartya Prabhu
 
 
 - **Live Browser Verifier (Web Crypto, offline-capable):** https://JIVITESHKAROL.github.io/billecho/
